@@ -528,6 +528,10 @@ footer {
   font-weight: 600;
 }
 
+.pruefung.ungeprueft summary {
+  color: #9a5b00;
+}
+
 .pruefung .markdown {
   font-size: 0.82rem;
 }

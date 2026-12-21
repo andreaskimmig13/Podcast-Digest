@@ -11,6 +11,9 @@ const STATUS = {
   laeuft: { text: 'läuft', klasse: 'blau' },
 };
 
+/** Der Faktencheck wurde abgebrochen oder ist fehlgeschlagen (Vermerk kommt aus dem Daten-Repo). */
+const ungeprueft = (e) => /ungeprüfter Entwurf/i.test(e.pruefvermerk || '');
+
 function FolgenBlock({ e, offen: startOffen = true }) {
   const [offen, setOffen] = useState(startOffen);
   return (
@@ -28,10 +31,13 @@ function FolgenBlock({ e, offen: startOffen = true }) {
         <>
           <Markdown text={e.zusammenfassung} />
           {e.pruefvermerk && (
-            <details className="pruefung">
+            <details className={`pruefung${ungeprueft(e) ? ' ungeprueft' : ''}`}>
               <summary>
-                ✓ Faktencheck
-                {/keine korrekturen/i.test(e.pruefvermerk) ? ': keine Korrekturen nötig' : ': Korrekturen vorgenommen'}
+                {ungeprueft(e)
+                  ? '⚠ Nicht geprüft'
+                  : /keine korrekturen/i.test(e.pruefvermerk)
+                    ? '✓ Faktencheck: keine Korrekturen nötig'
+                    : '✓ Faktencheck: Korrekturen vorgenommen'}
               </summary>
               <Markdown text={e.pruefvermerk} />
             </details>
