@@ -11,7 +11,7 @@ import {
   workflowStarten,
   zusammenfassenLauf,
 } from './github.js';
-import { buendelKosten, euro, kostenFuerFolge } from './preise.js';
+import { buendelKosten, euro, kostenFuerFolge, sprachKosten } from './preise.js';
 import {
   datumKurz,
   dauerText,
@@ -131,6 +131,7 @@ export default function App() {
   const [filter, setFilter] = useState('alle');
   const [auswahl, setAuswahl] = useState(() => new Set(speicherLesen(AUSWAHL_SPEICHER, [])));
   const [modus, setModus] = useState('einzeln');
+  const [format, setFormat] = useState(() => speicherLesen('podcast-digest-format', 'text'));
   const [abruf, setAbruf] = useState(''); // Status-Text während „Aktualisieren“
   const [laufend, setLaufend] = useState(() => speicherLesen(LAUFEND_SPEICHER, null)); // laufender Auftrag
   const [laufStatus, setLaufStatus] = useState('');
@@ -174,7 +175,7 @@ export default function App() {
       const start = laufend.gestartet;
       while (!abbruch && Date.now() - start < 100 * 60 * 1000) {
         try {
-          const l = await zusammenfassenLauf(schluessel, laufend.id);
+          const l = await zusammenfassenLauf(schluessel, laufend.id, laufend.gestartet);
           if (l) {
             setLaufStatus(l.status);
             if (l.status === 'completed') {
@@ -255,38 +256,64 @@ export default function App() {
   const effektiverModus = gewaehlt.length >= 2 ? modus : 'einzeln';
   const summe =
     gewaehlt.reduce((s, x) => s + kostenFuerFolge(x.folge, !!zusammengefasst[x.schl]).summe, 0) +
-    (effektiverModus === 'gebuendelt' ? buendelKosten(gewaehlt.length) : 0);
+    (effektiverModus === 'gebuendelt' ? buendelKosten(gewaehlt.length) : 0) +
+    (format === 'sprache' ? sprachKosten(gewaehlt.length) : 0);
   const fehlerhafte = podcasts.filter((p) => p.status === 'fehler');
+
+  // Startet die Action „Zusammenfassen“ und merkt sich den Auftrag zum Beobachten.
+  async function auftragStarten({ id, modus: m, folgen, format: f, anzahl }) {
+    setFehler('');
+    try {
+      await workflowStarten(schluessel, WF_ZUSAMMENFASSEN, {
+        auftrag_id: id,
+        modus: m,
+        folgen: JSON.stringify(folgen),
+        format: f,
+      });
+      const neu = { id, gestartet: Date.now(), anzahl, format: f };
+      speicherSchreiben(LAUFEND_SPEICHER, neu);
+      setLaufend(neu);
+      setLaufStatus('queued');
+      return true;
+    } catch (e) {
+      setFehler(e.message);
+      return false;
+    }
+  }
 
   async function zusammenfassen() {
     const n = gewaehlt.length;
     const frage =
-      `${n} ${n === 1 ? 'Folge' : 'Folgen'} ${effektiverModus === 'gebuendelt' ? 'gebündelt ' : ''}zusammenfassen?\n` +
+      `${n} ${n === 1 ? 'Folge' : 'Folgen'} ${effektiverModus === 'gebuendelt' ? 'gebündelt ' : ''}zusammenfassen` +
+      `${format === 'sprache' ? ' – mit Sprachnachricht' : ''}?\n` +
       `Geschätzte Kosten: ca. ${euro(summe)}\n\nDauer: ca. 1–5 Minuten pro Folge.`;
     if (!window.confirm(frage)) return;
-    setFehler('');
-    const id = `a-${Date.now().toString(36)}`;
-    try {
-      await workflowStarten(schluessel, WF_ZUSAMMENFASSEN, {
-        auftrag_id: id,
-        modus: effektiverModus,
-        folgen: JSON.stringify(gewaehlt.map((x) => x.schl)),
-      });
-      const neu = { id, gestartet: Date.now(), anzahl: n };
-      speicherSchreiben(LAUFEND_SPEICHER, neu);
-      setLaufend(neu);
-      setLaufStatus('queued');
-      auswahlSetzen(new Set());
-    } catch (e) {
-      setFehler(e.message);
-    }
+    const ok = await auftragStarten({
+      id: `a-${Date.now().toString(36)}`,
+      modus: effektiverModus,
+      folgen: gewaehlt.map((x) => x.schl),
+      format,
+      anzahl: n,
+    });
+    if (ok) auswahlSetzen(new Set());
+  }
+
+  // Sprachnachricht für eine bestehende Zusammenfassung erstellen
+  async function sprachnachrichtErstellen(auftrag, folgenListe) {
+    const kosten = sprachKosten(folgenListe.length);
+    if (!window.confirm(`Sprachnachricht erstellen?\nGeschätzte Kosten: ca. ${euro(kosten)}\nDauer: ca. 1–2 Minuten.`)) return;
+    await auftragStarten(
+      auftrag
+        ? { id: auftrag.id, modus: auftrag.modus, folgen: auftrag.folgen, format: 'sprache', anzahl: auftrag.folgen.length }
+        : { id: `a-${Date.now().toString(36)}`, modus: 'einzeln', folgen: folgenListe, format: 'sprache', anzahl: folgenListe.length },
+    );
   }
 
   if (!schluessel) return <Anmeldung beiAnmeldung={setSchluessel} />;
 
   const laufText =
     laufStatus === 'in_progress'
-      ? `Zusammenfassung läuft (${laufend?.anzahl} ${laufend?.anzahl === 1 ? 'Folge' : 'Folgen'}) … du kannst die App schließen.`
+      ? `${laufend?.format === 'sprache' ? 'Zusammenfassung mit Sprachnachricht' : 'Zusammenfassung'} läuft (${laufend?.anzahl} ${laufend?.anzahl === 1 ? 'Folge' : 'Folgen'}) … du kannst die App schließen.`
       : 'Zusammenfassung wird gestartet … (wartet auf GitHub)';
 
   const zeigeLeiste = reiter === 'folgen' && gewaehlt.length > 0;
@@ -387,7 +414,14 @@ export default function App() {
 
       {reiter === 'zusammenfassungen' &&
         (offen ? (
-          <Detail schluessel={schluessel} index={index} offen={offen} zurueck={() => setOffen(null)} />
+          <Detail
+            schluessel={schluessel}
+            index={index}
+            offen={offen}
+            zurueck={() => setOffen(null)}
+            sprachnachrichtErstellen={sprachnachrichtErstellen}
+            laufend={laufend}
+          />
         ) : (
           <Zusammenfassungen index={index} oeffnen={setOffen} />
         ))}
@@ -414,6 +448,28 @@ export default function App() {
               · ≈ {euro(summe)}
               <button className="link" onClick={() => auswahlSetzen(new Set())}>
                 leeren
+              </button>
+            </div>
+          </div>
+          <div className="leiste-zeile">
+            <div className="umschalter">
+              <button
+                className={format === 'text' ? 'aktiv' : ''}
+                onClick={() => {
+                  setFormat('text');
+                  speicherSchreiben('podcast-digest-format', 'text');
+                }}
+              >
+                Text
+              </button>
+              <button
+                className={format === 'sprache' ? 'aktiv' : ''}
+                onClick={() => {
+                  setFormat('sprache');
+                  speicherSchreiben('podcast-digest-format', 'sprache');
+                }}
+              >
+                Text + 🎙 Sprache
               </button>
             </div>
             {gewaehlt.length >= 2 && (

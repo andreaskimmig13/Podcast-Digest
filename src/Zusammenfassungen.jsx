@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { jsonLesen } from './github.js';
+import { dateiLaden, jsonLesen } from './github.js';
 import Markdown from './Markdown.jsx';
-import { euro } from './preise.js';
+import { euro, sprachKosten } from './preise.js';
 import { datumKurz, datumUhrzeit, dauerText } from './hilfen.js';
 
 const STATUS = {
@@ -46,7 +46,70 @@ function FolgenBlock({ e, offen: startOffen = true }) {
   );
 }
 
-export function Detail({ schluessel, index, offen, zurueck }) {
+
+function Sprachnachricht({ schluessel, auftrag }) {
+  const [url, setUrl] = useState('');
+  const [datei, setDatei] = useState(null);
+  const [laedt, setLaedt] = useState(false);
+  const [fehler, setFehler] = useState('');
+  const minuten = Math.max(1, Math.round((auftrag.audio.dauerSek || 0) / 60));
+  const dateiname = `Podcast-Digest ${auftrag.titel}`.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 60) + '.mp3';
+
+  useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
+
+  async function laden() {
+    setLaedt(true);
+    setFehler('');
+    try {
+      const blob = await dateiLaden(schluessel, auftrag.audio.datei, 'audio/mpeg');
+      setDatei(new File([blob], dateiname, { type: 'audio/mpeg' }));
+      setUrl(URL.createObjectURL(blob));
+    } catch (e) {
+      setFehler(e.message);
+    } finally {
+      setLaedt(false);
+    }
+  }
+
+  async function teilen() {
+    try {
+      await navigator.share({ files: [datei], title: auftrag.titel });
+    } catch {
+      /* abgebrochen */
+    }
+  }
+
+  const teilenMoeglich = datei && navigator.canShare?.({ files: [datei] });
+
+  return (
+    <section className="ergebnis sprache">
+      <div className="sprache-kopf">🎙 Sprachnachricht · ca. {minuten} Min.</div>
+      {!url && (
+        <button className="knopf haupt breit" onClick={laden} disabled={laedt}>
+          {laedt ? 'Lade …' : '▶ Anhören'}
+        </button>
+      )}
+      {url && (
+        <>
+          <audio controls autoPlay src={url} className="player" />
+          <div className="sprache-knoepfe">
+            {teilenMoeglich && (
+              <button className="knopf" onClick={teilen}>
+                Teilen (WhatsApp, Telegram …)
+              </button>
+            )}
+            <a className="knopf" href={url} download={dateiname}>
+              Herunterladen
+            </a>
+          </div>
+        </>
+      )}
+      {fehler && <div className="hinweis rot">{fehler}</div>}
+    </section>
+  );
+}
+
+export function Detail({ schluessel, index, offen, zurueck, sprachnachrichtErstellen, laufend }) {
   const [auftrag, setAuftrag] = useState(null);
   const [folgen, setFolgen] = useState(null);
   const [fehler, setFehler] = useState('');
@@ -90,6 +153,17 @@ export function Detail({ schluessel, index, offen, zurueck }) {
           {euro(auftrag.kosten?.gesamt)}
         </div>
       )}
+      {folgen && folgen.length > 0 && (auftrag?.audio ? (
+        <Sprachnachricht schluessel={schluessel} auftrag={auftrag} />
+      ) : (
+        <button
+          className="knopf breit abstand"
+          disabled={!!laufend}
+          onClick={() => sprachnachrichtErstellen(auftrag, folgen.map((f) => f.schluessel))}
+        >
+          {laufend ? 'Läuft gerade …' : `🎙 Sprachnachricht erstellen (ca. ${euro(sprachKosten(folgen.length))})`}
+        </button>
+      ))}
       {auftrag?.fehler?.length > 0 && (
         <div className="hinweis gelb">
           {auftrag.fehler.map((f, i) => (
@@ -134,7 +208,10 @@ export default function Zusammenfassungen({ index, oeffnen }) {
                   {datumUhrzeit(a.erstelltUm)} · {a.modus === 'gebuendelt' ? 'gebündelt' : 'einzeln'}
                 </span>
               </div>
-              <div className="titel">{a.titel}</div>
+              <div className="titel">
+                {a.audio && <span title="mit Sprachnachricht">🎙 </span>}
+                {a.titel}
+              </div>
               <div className="kosten">
                 <span className="summe">≈ {euro(a.kostenGesamt)}</span>
               </div>

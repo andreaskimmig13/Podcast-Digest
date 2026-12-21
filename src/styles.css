@@ -27,7 +27,7 @@ body {
 }
 
 .seite.mit-leiste {
-  padding-bottom: 150px;
+  padding-bottom: 190px;
 }
 
 header {
@@ -482,4 +482,33 @@ footer {
 
 .markdown p {
   margin: 4px 0;
+}
+
+.ergebnis.sprache {
+  border-color: var(--akzent);
+}
+
+.sprache-kopf {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.player {
+  width: 100%;
+  margin: 4px 0 8px;
+}
+
+.sprache-knoepfe {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sprache-knoepfe .knopf {
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+
+.abstand {
+  margin-top: 10px;
 }

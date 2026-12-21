@@ -150,10 +150,24 @@ export async function aktualisierenUndWarten(schluessel, beiStatus = () => {}) {
   throw new Error('Der Abruf dauert ungewöhnlich lange. Bitte später neu laden.');
 }
 
-/** Sucht den Lauf „Zusammenfassen <auftragId>“. */
-export async function zusammenfassenLauf(schluessel, auftragId) {
+/** Sucht den Lauf „Zusammenfassen <auftragId>“, der nach „seit“ (ms) gestartet wurde. */
+export async function zusammenfassenLauf(schluessel, auftragId, seit = 0) {
   const liste = await laeufe(schluessel, WF_ZUSAMMENFASSEN, 15);
-  return liste.find((l) => (l.display_title || '').includes(auftragId)) || null;
+  return (
+    liste.find(
+      (l) =>
+        (l.display_title || '').endsWith(auftragId) && new Date(l.created_at).getTime() >= seit - 30_000,
+    ) || null
+  );
+}
+
+/** Lädt eine Datei (z. B. Audio) aus dem Daten-Repo als Blob. */
+export async function dateiLaden(schluessel, pfad, typ) {
+  const res = await anfrage(schluessel, `/repos/${DATEN_REPO}/contents/${pfad}?ref=main`, {
+    headers: { Accept: 'application/vnd.github.raw+json' },
+  });
+  const daten = await res.arrayBuffer();
+  return new Blob([daten], { type: typ });
 }
 
 /** Podcast-Suche bei Apple (JSONP, funktioniert ohne Server). */

@@ -6,9 +6,9 @@ export const PREISE = {
   transkriptionUsdProMinute: 0.003, // OpenAI gpt-4o-mini-transcribe, ca. 0,3 Cent/Minute
   claudeEingabeUsdProMioTokens: 2, // Claude Sonnet
   claudeAusgabeUsdProMioTokens: 10, // Claude Sonnet
-  tokensProAudioMinute: 250, // gesprochenes Deutsch, grob geschätzt
-  ausgabeTokensProZusammenfassung: 1500,
-  vorlesenUsdProMinute: 0.015, // für später (Sprachnachricht)
+  tokensProAudioMinute: 330, // gesprochenes Deutsch, grob geschätzt (Erfahrungswert)
+  ausgabeTokensProZusammenfassung: 1300,
+  vorlesenUsdProMinute: 0.015, // OpenAI gpt-4o-mini-tts, ca. 1,5 Cent/Minute
 };
 
 export function hatTranskriptImFeed(folge) {
@@ -35,6 +35,14 @@ export function buendelKosten(anzahl) {
   const p = PREISE;
   const usd = (anzahl * 800 * p.claudeEingabeUsdProMioTokens + 2000 * p.claudeAusgabeUsdProMioTokens) / 1e6;
   return usd * p.usdZuEur;
+}
+
+/** Kosten einer Sprachnachricht (Sprechtext + Vertonung). Länge ca. 4 Min. bei 1 Folge, bis ca. 8 Min. bei mehreren. */
+export function sprachKosten(anzahl) {
+  const p = PREISE;
+  const minuten = Math.min(4 + 1.5 * (anzahl - 1), 8);
+  const sprechtextUsd = (anzahl * 900 * p.claudeEingabeUsdProMioTokens + 1600 * p.claudeAusgabeUsdProMioTokens) / 1e6;
+  return (minuten * p.vorlesenUsdProMinute + sprechtextUsd) * p.usdZuEur;
 }
 
 export function euro(betrag) {
