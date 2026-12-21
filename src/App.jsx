@@ -261,7 +261,7 @@ export default function App() {
   const fehlerhafte = podcasts.filter((p) => p.status === 'fehler');
 
   // Startet die Action „Zusammenfassen“ und merkt sich den Auftrag zum Beobachten.
-  async function auftragStarten({ id, modus: m, folgen, format: f, anzahl }) {
+  async function auftragStarten({ id, modus: m, folgen, format: f, anzahl, neu = false }) {
     setFehler('');
     try {
       await workflowStarten(schluessel, WF_ZUSAMMENFASSEN, {
@@ -269,6 +269,7 @@ export default function App() {
         modus: m,
         folgen: JSON.stringify(folgen),
         format: f,
+        neu_zusammenfassen: neu ? 'true' : 'false',
       });
       const neu = { id, gestartet: Date.now(), anzahl, format: f };
       speicherSchreiben(LAUFEND_SPEICHER, neu);
@@ -296,6 +297,16 @@ export default function App() {
       anzahl: n,
     });
     if (ok) auswahlSetzen(new Set());
+  }
+
+  // Vorhandene Zusammenfassung neu erstellen (gespeichertes Transkript wird wiederverwendet)
+  async function neuZusammenfassen(auftrag, folgenListe, kosten) {
+    if (!window.confirm(`Neu zusammenfassen – mit Faktencheck, ohne neue Transkription?\nGeschätzte Kosten: ca. ${euro(kosten)}\nDauer: ca. 1–2 Minuten.`)) return;
+    await auftragStarten(
+      auftrag
+        ? { id: auftrag.id, modus: auftrag.modus, folgen: auftrag.folgen, format: 'text', anzahl: auftrag.folgen.length, neu: true }
+        : { id: `a-${Date.now().toString(36)}`, modus: 'einzeln', folgen: folgenListe, format: 'text', anzahl: folgenListe.length, neu: true },
+    );
   }
 
   // Sprachnachricht für eine bestehende Zusammenfassung erstellen
@@ -420,6 +431,7 @@ export default function App() {
             offen={offen}
             zurueck={() => setOffen(null)}
             sprachnachrichtErstellen={sprachnachrichtErstellen}
+            neuZusammenfassen={neuZusammenfassen}
             laufend={laufend}
           />
         ) : (

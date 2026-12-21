@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { dateiLaden, jsonLesen } from './github.js';
 import Markdown from './Markdown.jsx';
-import { euro, sprachKosten } from './preise.js';
+import { euro, kostenFuerFolge, sprachKosten } from './preise.js';
 import { datumKurz, datumUhrzeit, dauerText } from './hilfen.js';
 
 const STATUS = {
@@ -118,7 +118,7 @@ function Sprachnachricht({ schluessel, auftrag }) {
   );
 }
 
-export function Detail({ schluessel, index, offen, zurueck, sprachnachrichtErstellen, laufend }) {
+export function Detail({ schluessel, index, offen, zurueck, sprachnachrichtErstellen, neuZusammenfassen, laufend }) {
   const [auftrag, setAuftrag] = useState(null);
   const [folgen, setFolgen] = useState(null);
   const [fehler, setFehler] = useState('');
@@ -160,6 +160,26 @@ export function Detail({ schluessel, index, offen, zurueck, sprachnachrichtErste
         <div className="leise klein">
           {datumUhrzeit(auftrag.erstelltUm)} · {auftrag.modus === 'gebuendelt' ? 'gebündelt' : 'einzeln'} · Kosten ≈{' '}
           {euro(auftrag.kosten?.gesamt)}
+        </div>
+      )}
+      {folgen?.some((f) => f.unvollstaendig || (f.vorlage || 1) < 2) && (
+        <div className="hinweis gelb">
+          {folgen.some((f) => f.unvollstaendig)
+            ? 'Diese Zusammenfassung ist unvollständig (abgeschnitten).'
+            : 'Diese Zusammenfassung hat noch das alte Format (ohne Faktencheck).'}
+          <button
+            className="knopf breit abstand"
+            disabled={!!laufend}
+            onClick={() =>
+              neuZusammenfassen(
+                auftrag,
+                folgen.map((f) => f.schluessel),
+                folgen.reduce((s, f) => s + kostenFuerFolge({ dauerSek: f.dauerSek, transkripte: [{}] }).zusammenfassung, 0),
+              )
+            }
+          >
+            {laufend ? 'Läuft gerade …' : '🔄 Neu zusammenfassen (ohne neue Transkription)'}
+          </button>
         </div>
       )}
       {folgen && folgen.length > 0 && (auftrag?.audio ? (
