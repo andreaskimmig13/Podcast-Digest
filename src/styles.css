@@ -1,0 +1,287 @@
+:root {
+  --bg: #f4f1ea;
+  --karte: #fffdf8;
+  --text: #1d2430;
+  --leise: #6b7280;
+  --akzent: #14213d;
+  --akzent-hell: #fca311;
+  --gruen: #2f7d4f;
+  --rand: #e3ddd0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.seite {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px 14px 40px;
+}
+
+.seite.mit-leiste {
+  padding-bottom: 110px;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+h1 {
+  font-size: 1.35rem;
+  margin: 0 0 2px;
+  letter-spacing: -0.01em;
+}
+
+.leise {
+  color: var(--leise);
+  font-size: 0.85rem;
+}
+
+.mitte {
+  text-align: center;
+}
+
+.knopf {
+  border: 1px solid var(--rand);
+  background: var(--karte);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 0.95rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.knopf.haupt {
+  background: var(--akzent);
+  color: #fff;
+  border-color: var(--akzent);
+}
+
+.knopf:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.link {
+  background: none;
+  border: none;
+  color: var(--leise);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 4px 8px;
+}
+
+.hinweis {
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+}
+
+.hinweis.blau {
+  background: #e3ebf7;
+}
+
+.hinweis.rot {
+  background: #f9dcdc;
+}
+
+.hinweis.gelb {
+  background: #fcefcf;
+}
+
+.filter {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 0 10px;
+  scrollbar-width: none;
+}
+
+.filter button {
+  border: 1px solid var(--rand);
+  background: var(--karte);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.filter button.aktiv {
+  background: var(--akzent);
+  border-color: var(--akzent);
+  color: #fff;
+}
+
+.liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.karte {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--karte);
+  border: 1px solid var(--rand);
+  border-radius: 14px;
+  padding: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.karte.gewaehlt {
+  border-color: var(--akzent-hell);
+  box-shadow: 0 0 0 2px rgba(252, 163, 17, 0.35);
+}
+
+.karte input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--akzent);
+  flex-shrink: 0;
+}
+
+.karte-inhalt {
+  min-width: 0;
+  flex: 1;
+}
+
+.karte-kopf {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.karte-kopf img {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.podcast-name {
+  font-weight: 600;
+}
+
+.titel {
+  font-weight: 600;
+  margin: 4px 0;
+  line-height: 1.3;
+}
+
+.beschreibung {
+  color: var(--leise);
+  font-size: 0.85rem;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.kosten {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.abzeichen {
+  font-size: 0.75rem;
+  background: #efeae0;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+
+.abzeichen.gruen {
+  background: #dcefe2;
+  color: var(--gruen);
+  font-weight: 600;
+}
+
+.summe {
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-left: auto;
+}
+
+.leiste {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--karte);
+  border-top: 1px solid var(--rand);
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+}
+
+footer {
+  margin-top: 28px;
+  text-align: center;
+}
+
+.leer {
+  text-align: center;
+  padding: 40px 0;
+}
+
+.anmeldung {
+  max-width: 380px;
+  margin: 12vh auto 0;
+  padding: 0 20px;
+  text-align: center;
+}
+
+.anmeldung .logo {
+  font-size: 3rem;
+}
+
+.anmeldung form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.anmeldung input {
+  border: 1px solid var(--rand);
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 1rem;
+  background: var(--karte);
+}
+
+.fehler {
+  color: #b42318;
+  font-size: 0.9rem;
+}
