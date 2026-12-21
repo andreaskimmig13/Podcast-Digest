@@ -1,62 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  WF_ZUSAMMENFASSEN,
   aktualisierenUndWarten,
   folgenLaden,
   gespeicherterSchluessel,
+  jsonLesen,
   letzterLauf,
   schluesselPruefen,
   schluesselSpeichern,
+  workflowStarten,
+  zusammenfassenLauf,
 } from './github.js';
-import { euro, kostenFuerFolge } from './preise.js';
+import { buendelKosten, euro, kostenFuerFolge } from './preise.js';
+import {
+  datumKurz,
+  dauerText,
+  folgenSchluessel,
+  speicherLesen,
+  speicherSchreiben,
+  vorWieLange,
+} from './hilfen.js';
+import Zusammenfassungen, { Detail } from './Zusammenfassungen.jsx';
+import Podcasts from './Podcasts.jsx';
 
 const AUSWAHL_SPEICHER = 'podcast-digest-auswahl';
-
-function ladeAuswahl() {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(AUSWAHL_SPEICHER) || '[]'));
-  } catch {
-    return new Set();
-  }
-}
-
-function speichereAuswahl(set) {
-  try {
-    localStorage.setItem(AUSWAHL_SPEICHER, JSON.stringify([...set]));
-  } catch {
-    /* egal */
-  }
-}
-
-function folgenSchluessel(podcastId, folgeId) {
-  return `${podcastId}::${folgeId}`;
-}
-
-function datumKurz(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const heute = new Date();
-  const gestern = new Date();
-  gestern.setDate(heute.getDate() - 1);
-  if (d.toDateString() === heute.toDateString()) return 'heute';
-  if (d.toDateString() === gestern.toDateString()) return 'gestern';
-  return d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
-}
-
-function vorWieLange(iso) {
-  if (!iso) return 'unbekannt';
-  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (min < 1) return 'gerade eben';
-  if (min < 60) return `vor ${min} Min.`;
-  const std = Math.round(min / 60);
-  if (std < 24) return `vor ${std} Std.`;
-  return `vor ${Math.round(std / 24)} Tagen`;
-}
-
-function dauerText(folge) {
-  if (!folge.dauerSek) return 'Länge unbekannt';
-  const min = Math.round(folge.dauerSek / 60);
-  return `${folge.dauerGeschaetzt ? 'ca. ' : ''}${min} Min.`;
-}
+const LAUFEND_SPEICHER = 'podcast-digest-laufend';
 
 // ---------------------------------------------------------------------------
 
@@ -106,8 +74,8 @@ function Anmeldung({ beiAnmeldung }) {
 
 // ---------------------------------------------------------------------------
 
-function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten }) {
-  const k = kostenFuerFolge(folge);
+function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten, hash, lesen }) {
+  const k = kostenFuerFolge(folge, !!hash);
   return (
     <li className={`karte ${ausgewaehlt ? 'gewaehlt' : ''}`} onClick={umschalten}>
       <input type="checkbox" checked={ausgewaehlt} onChange={umschalten} onClick={(e) => e.stopPropagation()} />
@@ -115,17 +83,33 @@ function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten }) {
         <div className="karte-kopf">
           {podcast.bild && <img src={podcast.bild} alt="" loading="lazy" />}
           <span className="podcast-name">{podcast.name}</span>
-          <span className="leise">· {datumKurz(folge.datum)} · {dauerText(folge)}</span>
+          <span className="leise">
+            · {datumKurz(folge.datum)} · {dauerText(folge)}
+          </span>
         </div>
         <div className="titel">{folge.titel}</div>
         {folge.beschreibung && <div className="beschreibung">{folge.beschreibung}</div>}
         <div className="kosten">
-          {k.imFeed ? (
-            <span className="abzeichen gruen">Transkript im Feed</span>
+          {hash ? (
+            <button
+              className="abzeichen gruen knopf-abzeichen"
+              onClick={(e) => {
+                e.stopPropagation();
+                lesen(hash);
+              }}
+            >
+              ✓ Zusammenfassung lesen
+            </button>
           ) : (
-            <span className="abzeichen">Transkription {euro(k.transkription)}</span>
+            <>
+              {k.imFeed ? (
+                <span className="abzeichen gruen">Transkript im Feed</span>
+              ) : (
+                <span className="abzeichen">Transkription {euro(k.transkription)}</span>
+              )}
+              <span className="abzeichen">Zusammenfassung {euro(k.zusammenfassung)}</span>
+            </>
           )}
-          <span className="abzeichen">Zusammenfassung {euro(k.zusammenfassung)}</span>
           <span className="summe">≈ {euro(k.summe)}</span>
         </div>
       </div>
@@ -138,11 +122,19 @@ function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten }) {
 export default function App() {
   const [schluessel, setSchluessel] = useState(gespeicherterSchluessel());
   const [daten, setDaten] = useState(undefined); // undefined = lädt, null = noch kein Abruf
+  const [index, setIndex] = useState(null);
   const [lauf, setLauf] = useState(null);
   const [fehler, setFehler] = useState('');
+  const [meldung, setMeldung] = useState('');
+  const [reiter, setReiter] = useState('folgen');
+  const [offen, setOffen] = useState(null); // Detailansicht einer Zusammenfassung
   const [filter, setFilter] = useState('alle');
-  const [auswahl, setAuswahl] = useState(ladeAuswahl);
+  const [auswahl, setAuswahl] = useState(() => new Set(speicherLesen(AUSWAHL_SPEICHER, [])));
+  const [modus, setModus] = useState('einzeln');
   const [abruf, setAbruf] = useState(''); // Status-Text während „Aktualisieren“
+  const [laufend, setLaufend] = useState(() => speicherLesen(LAUFEND_SPEICHER, null)); // laufender Auftrag
+  const [laufStatus, setLaufStatus] = useState('');
+  const beobachtet = useRef(null);
 
   const abmelden = useCallback(() => {
     schluesselSpeichern('');
@@ -154,8 +146,13 @@ export default function App() {
     if (!schluessel) return;
     setFehler('');
     try {
-      const [d, l] = await Promise.all([folgenLaden(schluessel), letzterLauf(schluessel).catch(() => null)]);
+      const [d, i, l] = await Promise.all([
+        folgenLaden(schluessel),
+        jsonLesen(schluessel, 'ergebnisse/index.json'),
+        letzterLauf(schluessel).catch(() => null),
+      ]);
       setDaten(d);
+      setIndex(i);
       setLauf(l);
     } catch (e) {
       if (e.status === 401) abmelden();
@@ -168,6 +165,49 @@ export default function App() {
     laden();
   }, [laden]);
 
+  // Laufenden Zusammenfassen-Auftrag beobachten (auch nach Neuladen der Seite)
+  useEffect(() => {
+    if (!schluessel || !laufend || beobachtet.current === laufend.id) return;
+    beobachtet.current = laufend.id;
+    let abbruch = false;
+    (async () => {
+      const start = laufend.gestartet;
+      while (!abbruch && Date.now() - start < 100 * 60 * 1000) {
+        try {
+          const l = await zusammenfassenLauf(schluessel, laufend.id);
+          if (l) {
+            setLaufStatus(l.status);
+            if (l.status === 'completed') {
+              await new Promise((r) => setTimeout(r, 3000)); // kurz warten, bis die Ergebnisse gespeichert sind
+              await laden();
+              setMeldung(
+                l.conclusion === 'success'
+                  ? 'Zusammenfassung fertig ✓'
+                  : 'Zusammenfassung mit Fehlern beendet – Details im Reiter „Zusammenfassungen“.',
+              );
+              setReiter('zusammenfassungen');
+              setOffen({ art: 'auftrag', id: laufend.id });
+              break;
+            }
+          }
+        } catch {
+          /* kurz Netzprobleme – weiter versuchen */
+        }
+        await new Promise((r) => setTimeout(r, 10_000));
+      }
+      if (!abbruch) {
+        speicherSchreiben(LAUFEND_SPEICHER, null);
+        setLaufend(null);
+        setLaufStatus('');
+        beobachtet.current = null;
+      }
+    })();
+    return () => {
+      abbruch = true;
+      beobachtet.current = null;
+    };
+  }, [schluessel, laufend, laden]);
+
   async function aktualisieren() {
     setFehler('');
     setAbruf('Abruf wird gestartet …');
@@ -178,7 +218,7 @@ export default function App() {
       });
       setLauf(l);
       if (l.conclusion !== 'success')
-        setFehler('Beim Abruf ist mindestens ein Feed fehlgeschlagen – Details siehe Hinweise unten.');
+        setFehler('Beim Abruf ist mindestens ein Feed fehlgeschlagen – Details siehe Hinweise.');
       await laden();
     } catch (e) {
       setFehler(e.message);
@@ -187,23 +227,20 @@ export default function App() {
     }
   }
 
-  function umschalten(schl) {
-    setAuswahl((alt) => {
-      const neu = new Set(alt);
-      if (neu.has(schl)) neu.delete(schl);
-      else neu.add(schl);
-      speichereAuswahl(neu);
-      return neu;
-    });
+  function auswahlSetzen(neu) {
+    speicherSchreiben(AUSWAHL_SPEICHER, [...neu]);
+    setAuswahl(neu);
   }
 
-  function auswahlLeeren() {
-    const leer = new Set();
-    speichereAuswahl(leer);
-    setAuswahl(leer);
+  function umschalten(schl) {
+    const neu = new Set(auswahl);
+    if (neu.has(schl)) neu.delete(schl);
+    else neu.add(schl);
+    auswahlSetzen(neu);
   }
 
   const podcasts = daten?.podcasts || [];
+  const zusammengefasst = index?.zusammengefasst || {};
 
   const alleFolgen = useMemo(
     () =>
@@ -215,95 +252,183 @@ export default function App() {
 
   const sichtbar = filter === 'alle' ? alleFolgen : alleFolgen.filter((x) => x.podcast.id === filter);
   const gewaehlt = alleFolgen.filter((x) => auswahl.has(x.schl));
-  const summe = gewaehlt.reduce((s, x) => s + kostenFuerFolge(x.folge).summe, 0);
+  const effektiverModus = gewaehlt.length >= 2 ? modus : 'einzeln';
+  const summe =
+    gewaehlt.reduce((s, x) => s + kostenFuerFolge(x.folge, !!zusammengefasst[x.schl]).summe, 0) +
+    (effektiverModus === 'gebuendelt' ? buendelKosten(gewaehlt.length) : 0);
   const fehlerhafte = podcasts.filter((p) => p.status === 'fehler');
+
+  async function zusammenfassen() {
+    const n = gewaehlt.length;
+    const frage =
+      `${n} ${n === 1 ? 'Folge' : 'Folgen'} ${effektiverModus === 'gebuendelt' ? 'gebündelt ' : ''}zusammenfassen?\n` +
+      `Geschätzte Kosten: ca. ${euro(summe)}\n\nDauer: ca. 1–5 Minuten pro Folge.`;
+    if (!window.confirm(frage)) return;
+    setFehler('');
+    const id = `a-${Date.now().toString(36)}`;
+    try {
+      await workflowStarten(schluessel, WF_ZUSAMMENFASSEN, {
+        auftrag_id: id,
+        modus: effektiverModus,
+        folgen: JSON.stringify(gewaehlt.map((x) => x.schl)),
+      });
+      const neu = { id, gestartet: Date.now(), anzahl: n };
+      speicherSchreiben(LAUFEND_SPEICHER, neu);
+      setLaufend(neu);
+      setLaufStatus('queued');
+      auswahlSetzen(new Set());
+    } catch (e) {
+      setFehler(e.message);
+    }
+  }
 
   if (!schluessel) return <Anmeldung beiAnmeldung={setSchluessel} />;
 
+  const laufText =
+    laufStatus === 'in_progress'
+      ? `Zusammenfassung läuft (${laufend?.anzahl} ${laufend?.anzahl === 1 ? 'Folge' : 'Folgen'}) … du kannst die App schließen.`
+      : 'Zusammenfassung wird gestartet … (wartet auf GitHub)';
+
+  const zeigeLeiste = reiter === 'folgen' && gewaehlt.length > 0;
+
   return (
-    <div className={`seite ${gewaehlt.length ? 'mit-leiste' : ''}`}>
+    <div className={`seite ${zeigeLeiste ? 'mit-leiste' : ''}`}>
       <header>
         <div>
           <h1>🎧 Podcast-Digest</h1>
-          <div className="leise">
-            {lauf ? `Zuletzt geprüft ${vorWieLange(lauf.updated_at)}` : 'Noch nicht geprüft'}
-          </div>
+          <div className="leise">{lauf ? `Folgen geprüft ${vorWieLange(lauf.updated_at)}` : 'Noch nicht geprüft'}</div>
         </div>
         <button className="knopf" onClick={aktualisieren} disabled={!!abruf}>
           {abruf ? '⏳' : '↻'} Aktualisieren
         </button>
       </header>
 
-      {abruf && <div className="hinweis blau">{abruf}</div>}
-      {fehler && <div className="hinweis rot">{fehler}</div>}
-      {fehlerhafte.map((p) => (
-        <div key={p.id} className="hinweis gelb">
-          ⚠ <b>{p.name}</b>: Feed konnte nicht abgerufen werden ({p.fehler}).
-          {p.folgen.length > 0 && ` Angezeigt wird der letzte bekannte Stand.`}
-        </div>
-      ))}
-
-      {daten === undefined && <p className="leise mitte">Lade …</p>}
-
-      {daten === null && !fehler && (
-        <div className="leer">
-          <p>Noch keine Folgen vorhanden.</p>
-          <button className="knopf haupt" onClick={aktualisieren} disabled={!!abruf}>
-            Ersten Abruf starten
+      <nav className="reiter">
+        {[
+          ['folgen', 'Folgen'],
+          ['zusammenfassungen', 'Zusammenfassungen'],
+          ['podcasts', 'Podcasts'],
+        ].map(([id, text]) => (
+          <button
+            key={id}
+            className={reiter === id ? 'aktiv' : ''}
+            onClick={() => {
+              setReiter(id);
+              setOffen(null);
+            }}
+          >
+            {text}
           </button>
+        ))}
+      </nav>
+
+      {laufend && <div className="hinweis blau">⏳ {laufText}</div>}
+      {meldung && (
+        <div className="hinweis gruen" onClick={() => setMeldung('')}>
+          {meldung}
         </div>
       )}
+      {abruf && <div className="hinweis blau">{abruf}</div>}
+      {fehler && <div className="hinweis rot">{fehler}</div>}
 
-      {podcasts.length > 0 && (
+      {reiter === 'folgen' && (
         <>
-          <nav className="filter">
-            <button className={filter === 'alle' ? 'aktiv' : ''} onClick={() => setFilter('alle')}>
-              Alle
-            </button>
-            {podcasts.map((p) => (
-              <button key={p.id} className={filter === p.id ? 'aktiv' : ''} onClick={() => setFilter(p.id)}>
-                {p.name}
-              </button>
-            ))}
-          </nav>
+          {fehlerhafte.map((p) => (
+            <div key={p.id} className="hinweis gelb">
+              ⚠ <b>{p.name}</b>: Feed konnte nicht abgerufen werden ({p.fehler}).
+              {p.folgen.length > 0 && ' Angezeigt wird der letzte bekannte Stand.'}
+            </div>
+          ))}
 
-          <ul className="liste">
-            {sichtbar.map(({ podcast, folge, schl }) => (
-              <FolgenKarte
-                key={schl}
-                podcast={podcast}
-                folge={folge}
-                ausgewaehlt={auswahl.has(schl)}
-                umschalten={() => umschalten(schl)}
-              />
-            ))}
-          </ul>
+          {daten === undefined && <p className="leise mitte">Lade …</p>}
+
+          {daten === null && !fehler && (
+            <div className="leer">
+              <p>Noch keine Folgen vorhanden.</p>
+              <button className="knopf haupt" onClick={aktualisieren} disabled={!!abruf}>
+                Ersten Abruf starten
+              </button>
+            </div>
+          )}
+
+          {podcasts.length > 0 && (
+            <>
+              <nav className="filter">
+                <button className={filter === 'alle' ? 'aktiv' : ''} onClick={() => setFilter('alle')}>
+                  Alle
+                </button>
+                {podcasts.map((p) => (
+                  <button key={p.id} className={filter === p.id ? 'aktiv' : ''} onClick={() => setFilter(p.id)}>
+                    {p.name}
+                  </button>
+                ))}
+              </nav>
+
+              <ul className="liste">
+                {sichtbar.map(({ podcast, folge, schl }) => (
+                  <FolgenKarte
+                    key={schl}
+                    podcast={podcast}
+                    folge={folge}
+                    ausgewaehlt={auswahl.has(schl)}
+                    umschalten={() => umschalten(schl)}
+                    hash={zusammengefasst[schl]}
+                    lesen={(hash) => {
+                      setReiter('zusammenfassungen');
+                      setOffen({ art: 'folge', hash });
+                    }}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
         </>
       )}
 
+      {reiter === 'zusammenfassungen' &&
+        (offen ? (
+          <Detail schluessel={schluessel} index={index} offen={offen} zurueck={() => setOffen(null)} />
+        ) : (
+          <Zusammenfassungen index={index} oeffnen={setOffen} />
+        ))}
+
+      {reiter === 'podcasts' && <Podcasts schluessel={schluessel} folgenDaten={daten} nachAenderung={aktualisieren} />}
+
       <footer>
         <p className="leise">
-          Kosten sind grobe Schätzungen (Preisstand Dez. 2026, Wechselkurs grob). Abgerechnet wird später direkt bei
-          OpenAI bzw. Anthropic.
+          Kosten sind grobe Schätzungen (Preisstand Dez. 2026, Wechselkurs grob). Abgerechnet wird direkt bei OpenAI
+          bzw. Anthropic.
         </p>
         <button className="link" onClick={abmelden}>
           Abmelden (Schlüssel aus diesem Browser löschen)
         </button>
       </footer>
 
-      {gewaehlt.length > 0 && (
+      {zeigeLeiste && (
         <div className="leiste">
-          <div>
-            <b>
-              {gewaehlt.length} {gewaehlt.length === 1 ? 'Folge' : 'Folgen'}
-            </b>{' '}
-            · ≈ {euro(summe)}
-            <button className="link" onClick={auswahlLeeren}>
-              leeren
-            </button>
+          <div className="leiste-zeile">
+            <div>
+              <b>
+                {gewaehlt.length} {gewaehlt.length === 1 ? 'Folge' : 'Folgen'}
+              </b>{' '}
+              · ≈ {euro(summe)}
+              <button className="link" onClick={() => auswahlSetzen(new Set())}>
+                leeren
+              </button>
+            </div>
+            {gewaehlt.length >= 2 && (
+              <div className="umschalter">
+                <button className={modus === 'einzeln' ? 'aktiv' : ''} onClick={() => setModus('einzeln')}>
+                  Einzeln
+                </button>
+                <button className={modus === 'gebuendelt' ? 'aktiv' : ''} onClick={() => setModus('gebuendelt')}>
+                  Gebündelt
+                </button>
+              </div>
+            )}
           </div>
-          <button className="knopf haupt" disabled title="Kommt in Etappe 2">
-            Zusammenfassen · bald
+          <button className="knopf haupt breit" onClick={zusammenfassen} disabled={!!laufend}>
+            {laufend ? 'Läuft gerade …' : 'Zusammenfassen'}
           </button>
         </div>
       )}

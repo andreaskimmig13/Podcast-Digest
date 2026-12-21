@@ -27,7 +27,7 @@ body {
 }
 
 .seite.mit-leiste {
-  padding-bottom: 110px;
+  padding-bottom: 150px;
 }
 
 header {
@@ -237,12 +237,49 @@ h1 {
   bottom: 0;
   background: var(--karte);
   border-top: 1px solid var(--rand);
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+}
+
+.leiste-zeile {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.knopf.breit {
+  width: 100%;
+}
+
+.knopf.klein {
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+.umschalter {
+  display: inline-flex;
+  border: 1px solid var(--rand);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.umschalter button {
+  border: none;
+  background: transparent;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.umschalter button.aktiv {
+  background: var(--akzent);
+  color: #fff;
 }
 
 footer {
@@ -284,4 +321,165 @@ footer {
 .fehler {
   color: #b42318;
   font-size: 0.9rem;
+}
+
+.reiter {
+  display: flex;
+  gap: 4px;
+  background: #e9e3d6;
+  padding: 4px;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+
+.reiter button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 8px 4px;
+  border-radius: 9px;
+  font-size: 0.88rem;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.reiter button.aktiv {
+  background: var(--karte);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.hinweis.gruen {
+  background: #dcefe2;
+  cursor: pointer;
+}
+
+.abzeichen.rot {
+  background: #f9dcdc;
+  color: #b42318;
+  font-weight: 600;
+}
+
+.abzeichen.gelb {
+  background: #fcefcf;
+  font-weight: 600;
+}
+
+.abzeichen.blau {
+  background: #e3ebf7;
+  font-weight: 600;
+}
+
+.knopf-abzeichen {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.klein {
+  font-size: 0.78rem;
+}
+
+.abschnitt {
+  font-size: 1rem;
+  margin: 18px 0 8px;
+}
+
+.karte.zeile {
+  align-items: center;
+  cursor: default;
+}
+
+.cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #e9e3d6;
+  flex-shrink: 0;
+}
+
+.suche {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.suche input {
+  flex: 1;
+  border: 1px solid var(--rand);
+  border-radius: 999px;
+  padding: 9px 14px;
+  font-size: 1rem;
+  background: var(--karte);
+  min-width: 0;
+}
+
+.detail .zurueck {
+  padding-left: 0;
+  margin-bottom: 6px;
+}
+
+.ergebnis {
+  background: var(--karte);
+  border: 1px solid var(--rand);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-top: 10px;
+}
+
+.ergebnis.ueberblick {
+  border-color: var(--akzent-hell);
+}
+
+.ergebnis h2 {
+  font-size: 1.1rem;
+  margin: 0 0 4px;
+}
+
+.ergebnis-kopf {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.pfeil {
+  color: var(--leise);
+}
+
+.markdown {
+  line-height: 1.5;
+  font-size: 0.95rem;
+}
+
+.markdown h3 {
+  font-size: 0.98rem;
+  margin: 14px 0 4px;
+}
+
+.markdown h4 {
+  font-size: 0.92rem;
+  margin: 12px 0 4px;
+}
+
+.markdown ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.markdown li {
+  margin-bottom: 4px;
+}
+
+.markdown p {
+  margin: 4px 0;
 }
