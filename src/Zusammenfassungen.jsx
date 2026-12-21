@@ -27,6 +27,15 @@ function FolgenBlock({ e, offen: startOffen = true }) {
       {offen && (
         <>
           <Markdown text={e.zusammenfassung} />
+          {e.pruefvermerk && (
+            <details className="pruefung">
+              <summary>
+                ✓ Faktencheck
+                {/keine korrekturen/i.test(e.pruefvermerk) ? ': keine Korrekturen nötig' : ': Korrekturen vorgenommen'}
+              </summary>
+              <Markdown text={e.pruefvermerk} />
+            </details>
+          )}
           <div className="leise klein">
             Transkript: {e.transkriptQuelle} · Kosten bei Erstellung ≈{' '}
             {euro((e.kosten?.transkription || 0) + (e.kosten?.zusammenfassung || 0))}

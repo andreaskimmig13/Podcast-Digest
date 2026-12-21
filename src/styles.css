@@ -512,3 +512,22 @@ footer {
 .abstand {
   margin-top: 10px;
 }
+
+.pruefung {
+  font-size: 0.82rem;
+  color: var(--leise);
+  background: #f1efe8;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: 8px 0;
+}
+
+.pruefung summary {
+  cursor: pointer;
+  color: var(--gruen);
+  font-weight: 600;
+}
+
+.pruefung .markdown {
+  font-size: 0.82rem;
+}

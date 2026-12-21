@@ -7,7 +7,7 @@ export const PREISE = {
   claudeEingabeUsdProMioTokens: 2, // Claude Sonnet
   claudeAusgabeUsdProMioTokens: 10, // Claude Sonnet
   tokensProAudioMinute: 330, // gesprochenes Deutsch, grob geschätzt (Erfahrungswert)
-  ausgabeTokensProZusammenfassung: 1300,
+  ausgabeTokensProZusammenfassung: 1200,
   vorlesenUsdProMinute: 0.015, // OpenAI gpt-4o-mini-tts, ca. 1,5 Cent/Minute
 };
 
@@ -22,9 +22,11 @@ export function kostenFuerFolge(folge, schonZusammengefasst = false) {
   if (schonZusammengefasst) return { imFeed, vorhanden: true, transkription: 0, zusammenfassung: 0, summe: 0 };
   const minuten = (folge.dauerSek || 0) / 60;
   const transkriptionUsd = imFeed ? 0 : minuten * p.transkriptionUsdProMinute;
+  // zwei Durchgänge: Entwurf + Faktencheck (Transkript wird zweimal gelesen, Entwurf einmal zusätzlich)
+  const eingabeTokens = 2 * minuten * p.tokensProAudioMinute + p.ausgabeTokensProZusammenfassung;
+  const ausgabeTokens = 2 * p.ausgabeTokensProZusammenfassung;
   const zusammenfassungUsd =
-    (minuten * p.tokensProAudioMinute * p.claudeEingabeUsdProMioTokens) / 1e6 +
-    (p.ausgabeTokensProZusammenfassung * p.claudeAusgabeUsdProMioTokens) / 1e6;
+    (eingabeTokens * p.claudeEingabeUsdProMioTokens + ausgabeTokens * p.claudeAusgabeUsdProMioTokens) / 1e6;
   const transkription = transkriptionUsd * p.usdZuEur;
   const zusammenfassung = zusammenfassungUsd * p.usdZuEur;
   return { imFeed, vorhanden: false, transkription, zusammenfassung, summe: transkription + zusammenfassung };
