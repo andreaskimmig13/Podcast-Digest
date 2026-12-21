@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   WF_ZUSAMMENFASSEN,
   aktualisierenUndWarten,
+  appleSuche,
+  jsonMitVersion,
+  jsonSchreiben,
   folgenLaden,
   gespeicherterSchluessel,
   jsonLesen,
@@ -19,7 +22,9 @@ import {
   speicherLesen,
   speicherSchreiben,
   vorWieLange,
+  zuId,
 } from './hilfen.js';
+import { folgeFinden, podcastEintrag, podcastPasst, wunschErledigt, wunschLesen } from './bruecke.js';
 import Zusammenfassungen, { Detail } from './Zusammenfassungen.jsx';
 import Podcasts from './Podcasts.jsx';
 
@@ -86,7 +91,7 @@ function Anmeldung({ beiAnmeldung }) {
 function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten, hash, lesen, laeuft, istNeu }) {
   const k = kostenFuerFolge(folge, !!hash);
   return (
-    <li className={`karte ${ausgewaehlt ? 'gewaehlt' : ''}`} onClick={umschalten}>
+    <li id={`folge-${podcast.id}-${folge.id}`} className={`karte ${ausgewaehlt ? 'gewaehlt' : ''}`} onClick={umschalten}>
       <input type="checkbox" checked={ausgewaehlt} onChange={umschalten} onClick={(e) => e.stopPropagation()} />
       <div className="karte-inhalt">
         <div className="karte-kopf">
@@ -153,6 +158,9 @@ export default function App() {
   const [laufStatus, setLaufStatus] = useState('');
   const [neu, setNeu] = useState(() => new Set(speicherLesen(NEU_SPEICHER, [])));
   const beobachtet = useRef(null);
+  const [wunsch, setWunsch] = useState(() => wunschLesen()); // Folge, die aus dem Folgenfinder kommt
+  const [bruecke, setBruecke] = useState(null); // { art: 'suche' | 'aktualisieren' | 'aufnehmen' | 'speichert', … }
+  const brueckeVersucht = useRef(false); // schon einmal neu abgerufen bzw. Podcast aufgenommen
 
   // „Neu“-Markierungen hinzufügen bzw. entfernen (im Browser gemerkt)
   const neuAendern = useCallback((hinzu = [], weg = []) => {
@@ -264,6 +272,98 @@ export default function App() {
       setFehler(e.message);
     } finally {
       setAbruf('');
+    }
+  }
+
+  // ---- Brücke vom Folgenfinder ----
+  function brueckeBeenden(text, klasse) {
+    wunschErledigt();
+    setWunsch(null);
+    setBruecke(null);
+    if (text) setMeldung({ text, klasse });
+  }
+
+  useEffect(() => {
+    if (!wunsch || !schluessel || daten === undefined || abruf || bruecke) return;
+    const p = (daten?.podcasts || []).find((x) => podcastPasst(wunsch.podcast, x));
+    const f = p && folgeFinden(wunsch.folge, p.folgen);
+    if (f) {
+      const schl = folgenSchluessel(p.id, f.id);
+      const hash = index?.zusammengefasst?.[schl];
+      if (hash) {
+        brueckeBeenden(`Aus dem Folgenfinder: „${f.titel}“ ist schon zusammengefasst.`, 'gruen');
+        setReiter('zusammenfassungen');
+        setOffen({ art: 'folge', hash });
+        return;
+      }
+      setAuswahl((alt) => {
+        const n = new Set(alt);
+        n.add(schl);
+        speicherSchreiben(AUSWAHL_SPEICHER, [...n]);
+        return n;
+      });
+      setFilter('alle');
+      setReiter('folgen');
+      setOffen(null);
+      brueckeBeenden(`Aus dem Folgenfinder ausgewählt: „${f.titel}“ – unten auf „Zusammenfassen“ tippen.`, 'blau');
+      setTimeout(() => document.getElementById(`folge-${p.id}-${f.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+      return;
+    }
+    if (p) {
+      if (!brueckeVersucht.current) setBruecke({ art: 'aktualisieren', podcast: p.name });
+      else
+        brueckeBeenden(
+          `„${wunsch.folge}“ ist nicht unter den letzten ${p.folgen.length || 15} Folgen von ${p.name} im Feed – ältere Folgen kann die App nicht zusammenfassen.`,
+          'gelb',
+        );
+      return;
+    }
+    if (brueckeVersucht.current) {
+      brueckeBeenden(`„${wunsch.podcast}“ konnte nicht abgerufen werden. Bitte im Reiter „Podcasts“ prüfen.`, 'gelb');
+      return;
+    }
+    setBruecke({ art: 'suche' });
+    appleSuche(wunsch.podcast)
+      .then((treffer) => {
+        const t = treffer.find((x) => podcastPasst(wunsch.podcast, { name: x.collectionName })) || treffer[0];
+        if (!t)
+          brueckeBeenden(
+            `Für „${wunsch.podcast}“ gibt es keinen öffentlichen Feed (vermutlich nur bei Spotify). Zusammenfassen geht deshalb nicht.`,
+            'gelb',
+          );
+        else setBruecke({ art: 'aufnehmen', treffer: t });
+      })
+      .catch((e) => brueckeBeenden(`Suche nach „${wunsch.podcast}“ fehlgeschlagen: ${e.message}`, 'rot'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wunsch, schluessel, daten, index, abruf, bruecke]);
+
+  function brueckeNeuAbrufen() {
+    brueckeVersucht.current = true;
+    setBruecke(null);
+    aktualisieren();
+  }
+
+  async function brueckeAufnehmen() {
+    const t = bruecke?.treffer;
+    if (!t) return;
+    setBruecke({ art: 'speichert' });
+    try {
+      const aktuell = await jsonMitVersion(schluessel, 'podcasts.json');
+      const vorhanden = aktuell.inhalt.podcasts || [];
+      if (!vorhanden.some((p) => p.appleId === t.collectionId || p.feedUrl === t.feedUrl)) {
+        const inhalt = { ...aktuell.inhalt, podcasts: [...vorhanden, podcastEintrag(t, vorhanden, zuId)] };
+        await jsonSchreiben(schluessel, 'podcasts.json', inhalt, aktuell.sha, `Podcast hinzugefügt (Folgenfinder): ${t.collectionName}`);
+      }
+      brueckeVersucht.current = true;
+      setBruecke(null);
+      aktualisieren();
+    } catch (e) {
+      brueckeBeenden(
+        e.status === 403
+          ? 'Speichern nicht erlaubt: Beim Zugangsschlüssel muss „Contents“ auf „Read and write“ stehen.'
+          : e.message,
+        'rot',
+      );
     }
   }
 
@@ -408,6 +508,38 @@ export default function App() {
         </div>
       )}
       {abruf && <div className="hinweis blau">{abruf}</div>}
+      {bruecke?.art === 'suche' && <div className="hinweis blau">Folgenfinder: suche „{wunsch?.podcast}“ …</div>}
+      {bruecke?.art === 'speichert' && <div className="hinweis blau">Podcast wird aufgenommen …</div>}
+      {bruecke?.art === 'aktualisieren' && (
+        <div className="hinweis gelb">
+          Aus dem Folgenfinder: „{wunsch?.folge}“ ist noch nicht in der Folgenliste von {bruecke.podcast}.
+          <div className="bruecke-knoepfe">
+            <button className="knopf klein haupt" onClick={brueckeNeuAbrufen}>
+              Folgen neu abrufen
+            </button>
+            <button className="knopf klein" onClick={() => brueckeBeenden()}>
+              Verwerfen
+            </button>
+          </div>
+        </div>
+      )}
+      {bruecke?.art === 'aufnehmen' && (
+        <div className="hinweis gelb">
+          Aus dem Folgenfinder: <b>{bruecke.treffer.collectionName}</b> ({bruecke.treffer.artistName}) ist noch nicht in
+          deiner Liste. Aufnehmen und die Folge „{wunsch?.folge}“ auswählen?
+          <span className="klein-text">
+            Danach erscheinen auch die anderen neuen Folgen dieses Podcasts. Entfernen geht jederzeit unter „Podcasts“.
+          </span>
+          <div className="bruecke-knoepfe">
+            <button className="knopf klein haupt" onClick={brueckeAufnehmen}>
+              Aufnehmen
+            </button>
+            <button className="knopf klein" onClick={() => brueckeBeenden()}>
+              Verwerfen
+            </button>
+          </div>
+        </div>
+      )}
       {fehler && <div className="hinweis rot">{fehler}</div>}
 
       {reiter === 'folgen' && (

@@ -531,3 +531,17 @@ footer {
 .pruefung .markdown {
   font-size: 0.82rem;
 }
+
+/* Brücke vom Folgenfinder */
+.bruecke-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.hinweis .klein-text {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.85em;
+  opacity: 0.8;
+}
