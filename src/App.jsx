@@ -271,9 +271,9 @@ export default function App() {
         format: f,
         neu_zusammenfassen: neu ? 'true' : 'false',
       });
-      const neu = { id, gestartet: Date.now(), anzahl, format: f };
-      speicherSchreiben(LAUFEND_SPEICHER, neu);
-      setLaufend(neu);
+      const eintrag = { id, gestartet: Date.now(), anzahl, format: f };
+      speicherSchreiben(LAUFEND_SPEICHER, eintrag);
+      setLaufend(eintrag);
       setLaufStatus('queued');
       return true;
     } catch (e) {
