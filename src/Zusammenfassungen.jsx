@@ -215,7 +215,7 @@ export function Detail({ schluessel, index, offen, zurueck, sprachnachrichtErste
   );
 }
 
-export default function Zusammenfassungen({ index, oeffnen }) {
+export default function Zusammenfassungen({ index, oeffnen, neu }) {
   const auftraege = index?.auftraege || [];
   if (auftraege.length === 0)
     return (
@@ -233,6 +233,7 @@ export default function Zusammenfassungen({ index, oeffnen }) {
             <div className="karte-inhalt">
               <div className="karte-kopf">
                 <span className={`abzeichen ${s.klasse}`}>{s.text}</span>
+                {a.folgen?.some((f) => neu?.has(f)) && <span className="abzeichen gelb">Neu</span>}
                 <span className="leise">
                   {datumUhrzeit(a.erstelltUm)} · {a.modus === 'gebuendelt' ? 'gebündelt' : 'einzeln'}
                 </span>

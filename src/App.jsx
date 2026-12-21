@@ -25,6 +25,15 @@ import Podcasts from './Podcasts.jsx';
 
 const AUSWAHL_SPEICHER = 'podcast-digest-auswahl';
 const LAUFEND_SPEICHER = 'podcast-digest-laufend';
+const NEU_SPEICHER = 'podcast-digest-neu'; // fertig, aber noch nicht geöffnet
+
+// Kurzbeschreibung eines Auftrags, z. B. „Titel“ + 2 weitere
+function auftragText(eintrag) {
+  if (!eintrag) return '';
+  const n = eintrag.anzahl || 1;
+  if (!eintrag.titel) return `${n} ${n === 1 ? 'Folge' : 'Folgen'}`;
+  return `„${eintrag.titel}“${n > 1 ? ` + ${n - 1} weitere` : ''}`;
+}
 
 // ---------------------------------------------------------------------------
 
@@ -74,7 +83,7 @@ function Anmeldung({ beiAnmeldung }) {
 
 // ---------------------------------------------------------------------------
 
-function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten, hash, lesen }) {
+function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten, hash, lesen, laeuft, istNeu }) {
   const k = kostenFuerFolge(folge, !!hash);
   return (
     <li className={`karte ${ausgewaehlt ? 'gewaehlt' : ''}`} onClick={umschalten}>
@@ -90,8 +99,14 @@ function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten, hash, lesen }) {
         <div className="titel">{folge.titel}</div>
         {folge.beschreibung && <div className="beschreibung">{folge.beschreibung}</div>}
         <div className="kosten">
-          {hash ? (
-            <button
+          {laeuft ? (
+            <span className="abzeichen blau">
+              {laeuft === 'in_progress' ? '⏳ wird zusammengefasst …' : '⏳ startet gleich …'}
+            </span>
+          ) : hash ? (
+            <>
+              {istNeu && <span className="abzeichen gelb">Neu</span>}
+              <button
               className="abzeichen gruen knopf-abzeichen"
               onClick={(e) => {
                 e.stopPropagation();
@@ -99,7 +114,8 @@ function FolgenKarte({ podcast, folge, ausgewaehlt, umschalten, hash, lesen }) {
               }}
             >
               ✓ Zusammenfassung lesen
-            </button>
+              </button>
+            </>
           ) : (
             <>
               {k.imFeed ? (
@@ -125,7 +141,7 @@ export default function App() {
   const [index, setIndex] = useState(null);
   const [lauf, setLauf] = useState(null);
   const [fehler, setFehler] = useState('');
-  const [meldung, setMeldung] = useState('');
+  const [meldung, setMeldung] = useState(null); // { text, klasse }
   const [reiter, setReiter] = useState('folgen');
   const [offen, setOffen] = useState(null); // Detailansicht einer Zusammenfassung
   const [filter, setFilter] = useState('alle');
@@ -135,7 +151,26 @@ export default function App() {
   const [abruf, setAbruf] = useState(''); // Status-Text während „Aktualisieren“
   const [laufend, setLaufend] = useState(() => speicherLesen(LAUFEND_SPEICHER, null)); // laufender Auftrag
   const [laufStatus, setLaufStatus] = useState('');
+  const [neu, setNeu] = useState(() => new Set(speicherLesen(NEU_SPEICHER, [])));
   const beobachtet = useRef(null);
+
+  // „Neu“-Markierungen hinzufügen bzw. entfernen (im Browser gemerkt)
+  const neuAendern = useCallback((hinzu = [], weg = []) => {
+    setNeu((alt) => {
+      const n = new Set(alt);
+      hinzu.forEach((s) => n.add(s));
+      weg.forEach((s) => n.delete(s));
+      speicherSchreiben(NEU_SPEICHER, [...n]);
+      return n;
+    });
+  }, []);
+
+  // Erfolgsmeldung nach 10 Sekunden automatisch ausblenden
+  useEffect(() => {
+    if (meldung?.klasse !== 'gruen') return;
+    const t = setTimeout(() => setMeldung(null), 10_000);
+    return () => clearTimeout(t);
+  }, [meldung]);
 
   const abmelden = useCallback(() => {
     schluesselSpeichern('');
@@ -181,11 +216,15 @@ export default function App() {
             if (l.status === 'completed') {
               await new Promise((r) => setTimeout(r, 3000)); // kurz warten, bis die Ergebnisse gespeichert sind
               await laden();
-              setMeldung(
-                l.conclusion === 'success'
-                  ? 'Zusammenfassung fertig ✓'
-                  : 'Zusammenfassung mit Fehlern beendet – Details im Reiter „Zusammenfassungen“.',
-              );
+              if (l.conclusion === 'success') {
+                neuAendern(laufend.folgen || []);
+                setMeldung({ text: `✓ Fertig: ${auftragText(laufend)}`, klasse: 'gruen' });
+              } else {
+                setMeldung({
+                  text: `Zusammenfassung von ${auftragText(laufend)} mit Fehlern beendet – Details im Reiter „Zusammenfassungen“.`,
+                  klasse: 'rot',
+                });
+              }
               setReiter('zusammenfassungen');
               setOffen({ art: 'auftrag', id: laufend.id });
               break;
@@ -207,7 +246,7 @@ export default function App() {
       abbruch = true;
       beobachtet.current = null;
     };
-  }, [schluessel, laufend, laden]);
+  }, [schluessel, laufend, laden, neuAendern]);
 
   async function aktualisieren() {
     setFehler('');
@@ -263,6 +302,7 @@ export default function App() {
   // Startet die Action „Zusammenfassen“ und merkt sich den Auftrag zum Beobachten.
   async function auftragStarten({ id, modus: m, folgen, format: f, anzahl, neu = false }) {
     setFehler('');
+    setMeldung(null);
     try {
       await workflowStarten(schluessel, WF_ZUSAMMENFASSEN, {
         auftrag_id: id,
@@ -271,7 +311,8 @@ export default function App() {
         format: f,
         neu_zusammenfassen: neu ? 'true' : 'false',
       });
-      const eintrag = { id, gestartet: Date.now(), anzahl, format: f };
+      const erste = alleFolgen.find((x) => x.schl === folgen[0]);
+      const eintrag = { id, gestartet: Date.now(), anzahl, format: f, folgen, titel: erste?.folge.titel || '' };
       speicherSchreiben(LAUFEND_SPEICHER, eintrag);
       setLaufend(eintrag);
       setLaufStatus('queued');
@@ -324,8 +365,8 @@ export default function App() {
 
   const laufText =
     laufStatus === 'in_progress'
-      ? `${laufend?.format === 'sprache' ? 'Zusammenfassung mit Sprachnachricht' : 'Zusammenfassung'} läuft (${laufend?.anzahl} ${laufend?.anzahl === 1 ? 'Folge' : 'Folgen'}) … du kannst die App schließen.`
-      : 'Zusammenfassung wird gestartet … (wartet auf GitHub)';
+      ? `${laufend?.format === 'sprache' ? 'Zusammenfassung mit Sprachnachricht' : 'Zusammenfassung'} läuft: ${auftragText(laufend)} … du kannst die App schließen.`
+      : `Zusammenfassung wird gestartet: ${auftragText(laufend)} (wartet auf GitHub)`;
 
   const zeigeLeiste = reiter === 'folgen' && gewaehlt.length > 0;
 
@@ -362,8 +403,8 @@ export default function App() {
 
       {laufend && <div className="hinweis blau">⏳ {laufText}</div>}
       {meldung && (
-        <div className="hinweis gruen" onClick={() => setMeldung('')}>
-          {meldung}
+        <div className={`hinweis ${meldung.klasse}`} onClick={() => setMeldung(null)}>
+          {meldung.text}
         </div>
       )}
       {abruf && <div className="hinweis blau">{abruf}</div>}
@@ -411,7 +452,10 @@ export default function App() {
                     ausgewaehlt={auswahl.has(schl)}
                     umschalten={() => umschalten(schl)}
                     hash={zusammengefasst[schl]}
+                    laeuft={laufend?.folgen?.includes(schl) ? laufStatus || 'queued' : ''}
+                    istNeu={neu.has(schl)}
                     lesen={(hash) => {
+                      neuAendern([], [schl]);
                       setReiter('zusammenfassungen');
                       setOffen({ art: 'folge', hash });
                     }}
@@ -435,7 +479,15 @@ export default function App() {
             laufend={laufend}
           />
         ) : (
-          <Zusammenfassungen index={index} oeffnen={setOffen} />
+          <Zusammenfassungen
+            index={index}
+            neu={neu}
+            oeffnen={(o) => {
+              const a = index?.auftraege?.find((x) => x.id === o.id);
+              neuAendern([], a?.folgen || []);
+              setOffen(o);
+            }}
+          />
         ))}
 
       {reiter === 'podcasts' && <Podcasts schluessel={schluessel} folgenDaten={daten} nachAenderung={aktualisieren} />}
